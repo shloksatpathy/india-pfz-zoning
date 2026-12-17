@@ -44,7 +44,9 @@ def download(url, path):
         print(f"exists: {path}")
         return
     print(f"downloading: {path}")
-    urllib.request.urlretrieve(url, path)
+    part = path.with_name(path.name + ".part")  # a dropped download must not pass for a complete file on the next try
+    urllib.request.urlretrieve(url, part)
+    part.replace(path)
 
 
 def erddap_dates(url):
