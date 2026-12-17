@@ -30,7 +30,7 @@ sweep.py ──> validation/sweep.csv
 | `incois.py` | Archives the current INCOIS PFZ lines (WFS layer `PFZ_Automation:pfzlines`) |
 | `validate.py` | `--new`: per region hit rate (INCOIS line length within 10 km of our zones with points) and precision (our points within 10 km of INCOIS lines); `--summary` |
 | `sweep.py` | `GRAD_MIN` × `CHL_MIN` × ranking score × point cap, scored against archived INCOIS days |
-| `.github/workflows/weekly.yml` | Tuesdays: `run.py last` (3 tries), rebuild site, commit, deploy |
+| `.github/workflows/weekly.yml` | Tuesdays, and Fridays when Tuesday's run did not publish: `run.py last` (5 tries over about an hour), rebuild site, commit, deploy |
 | `.github/workflows/incois.yml` | Daily 13:00 IST: archive INCOIS lines, score new days, commit |
 | `.github/workflows/deploy.yml` | Deploys the committed `docs/site` on every push that changes it |
 
@@ -222,7 +222,7 @@ Milestones:
 - **Monsoon cloud cover (Jun – Sep):** satellite chlorophyll has large gaps; expect few or no zones. MUR SST is gap-filled, so fronts still appear.
 - **Fishing ban periods:** East coast 15 Apr – 31 May, West coast 1 Jun – 31 Jul. Outputs are produced but not actionable.
 - **Near-real-time chlorophyll:** lower quality than science-quality products, and NOAA's NRT products can stall (NOAA-20 7-day at 2026-11-09 through at least 2026-11-23).
-- **ERDDAP access from GitHub:** PFEG ERDDAP answers HTTP 403 to GitHub runners at times (2026-11-19, 2026-11-22; `upwell.pfeg.noaa.gov` forwards to the same server). The weekly job retries 3 times; when it still fails, the site keeps the last committed data, and `deploy.yml` publishes any `docs/site` change pushed by hand.
+- **ERDDAP access from GitHub:** PFEG ERDDAP answers HTTP 403 to GitHub runners at times (2026-11-19, 2026-11-22; `upwell.pfeg.noaa.gov` forwards to the same server). The weekly job tries 5 times over about an hour, and again on Friday; when it still fails, the site keeps the last committed data, and `deploy.yml` publishes any `docs/site` change pushed by hand.
 - **Routes are indicative:** they run on a 0.04° (~4.4 km) ocean grid where a cell counts as sea if any part of it is, so inshore legs may hug or cut the coastline; they avoid shipping lanes only as seen in last week's AIS, and ignore depth, reefs, nets and weather.
 - **Advisory points are tile-based:** spread over the zone on a ~30 km grid, not traced along the front line.
 - **Lakshadweep:** INCOIS lines there follow very weak SST gradients and low or cloud-masked chlorophyll; our method finds no matching zones.
