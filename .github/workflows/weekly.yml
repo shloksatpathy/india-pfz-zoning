@@ -5,6 +5,11 @@ on:
     - cron: "0 6 * * 2"  # Tuesdays 06:00 UTC
     - cron: "0 6 * * 5"  # Fridays: second chance, skipped when Tuesday's run published
   workflow_dispatch:
+    inputs:
+      dates:
+        description: "SST dates to rebuild, space-separated (empty: the newest SST day)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -50,13 +55,18 @@ jobs:
         # PFEG ERDDAP sometimes refuses GitHub runners; 5 tries spread over about an hour
         env:
           GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+          DATES: ${{ inputs.dates }}
         run: |
+          pipeline() {
+            if [ -z "$DATES" ]; then uv run run.py last; return; fi
+            for d in $DATES; do uv run run.py "$d" "$d" || return 1; done  # downloads already done are kept
+          }
           for wait in 120 600 1200 1800; do
-            uv run run.py last && exit 0
+            pipeline && exit 0
             echo "failed, next try in $wait s"
             sleep $wait
           done
-          uv run run.py last
+          pipeline
       - name: Build site
         run: uv run site.py
       - name: Commit site
