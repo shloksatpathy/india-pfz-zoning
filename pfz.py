@@ -76,8 +76,9 @@ def load_traffic(sst_date):
     return grids, traffic["dates"]
 
 
-def load_extra(sst_date, sst):
-    """Other ocean parameters on the SST grid (bilinear), and the date of each source."""
+def load_extra(sst_date, sst, traffic=True):
+    """Other ocean parameters on the SST grid (bilinear), and the date of each source.
+    traffic=False (sweep.py): no AIS file needed, traffic hours are 0."""
     ds = xr.open_dataset(f"data/sla_{sst_date}.nc")
     sla = ds.sla.squeeze("time").sortby("latitude") * 100
     ok = np.isfinite(sla.values)
@@ -106,6 +107,10 @@ def load_extra(sst_date, sst):
     grids["sss_front"] = (gradient(sss) >= SSS_FRONT_MIN).where(np.isfinite(sss.values)).interp_like(sst)
     dates["sss"] = str(ds.time.values[-1])[:10]
 
+    if not traffic:
+        for name in ["fishing", "merchant", "effort"]:
+            grids[f"{name}_hours"] = xr.zeros_like(sst)
+        return grids, dates
     traffic, dates["traffic"] = load_traffic(sst_date)
     for name, grid in traffic.items():
         grids[f"{name}_hours"] = grid.interp_like(sst, method="nearest")  # hours of the 0.1° cell the pixel lies in

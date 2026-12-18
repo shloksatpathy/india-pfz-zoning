@@ -2,8 +2,10 @@ import csv
 import itertools
 import sys
 from collections import defaultdict
+from datetime import date, timedelta
 from pathlib import Path
 
+import fetch
 import pfz
 import run
 import validate
@@ -27,18 +29,27 @@ CAPS = [5, 10, 20, None]  # advisory points per region; None = no cap
 MIN_HIT = 0.5  # pick the best precision among combinations reaching this hit rate
 
 
-def chl_date_for(day):
-    dates = sorted(p.stem.removeprefix("chl_n20_") for p in Path("data").glob("chl_n20_*.nc"))
-    return max(d for d in dates if d <= day)
+def fetch_days(days):
+    """SST, the ocean parameters and the chlorophyll the run.choose_chl rule picks, for each day; returns day -> (chl_date, chl_days)."""
+    start = date.fromisoformat(min(days)) - timedelta(days=run.CHL_LOOKBACK_DAYS)
+    weekly = fetch.erddap_dates(run.CHL_TIMES.format(start=start))
+    chosen = {}
+    for day in days:
+        fetch.fetch(day)
+        for name in fetch.EXTRA:
+            fetch.fetch_extra(name, day)
+        chosen[day] = run.choose_chl(day, max(c for c in weekly if c <= day))
+    return chosen
 
 
 def sweep(days):
+    chosen = fetch_days(days)
     rows = []
     for day in days:
-        sst, chl, depth = pfz.load(day, *run.choose_chl(day, chl_date_for(day)))
+        sst, chl, depth = pfz.load(day, *chosen[day])
         ocean = sst.notnull() & pfz.eez_mask(sst)
         grad = pfz.gradient(sst)
-        extra = pfz.load_extra(day, sst)[0]
+        extra = pfz.load_extra(day, sst, traffic=False)[0]
         segments = validate.incois_segments(f"validation/incois/{day}.geojson")
         for g, c in itertools.product(GRADS, CHLS):
             mask = (grad >= g) & (chl >= c) & ocean
@@ -82,4 +93,8 @@ def summarise(rows):
 
 
 if __name__ == "__main__":
-    sweep(sys.argv[1:])
+    # sweep.py all: every archived INCOIS day
+    days = sys.argv[1:]
+    if days == ["all"]:
+        days = sorted(p.stem for p in Path("validation/incois").glob("*.geojson"))
+    sweep(days)
