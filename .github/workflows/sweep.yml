@@ -18,6 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      # downloads from earlier sweeps; PFEG ERDDAP fails at times, so a rerun fetches only what is missing
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: sweep-data-${{ github.run_id }}
+          restore-keys: sweep-data-
       - name: Sweep thresholds, scores and caps against INCOIS
         env:
           DAYS: ${{ inputs.days }}

@@ -17,7 +17,7 @@ CHLS = [0.2, 0.3, 0.5, 1.0, 2.0]  # mg/m³
 SCORES = pfz.SCORES
 CAPS = [5, 10, 20, None]  # advisory points per region; None = no cap
 MIN_HIT = 0.5
-FETCH_WAITS = [60, 300, 600, 1200]  # s between download tries; PFEG ERDDAP drops connections at times
+FETCH_WAITS = [60, 300]  # s between download tries; PFEG ERDDAP drops connections at times
 
 
 def fetch_days(days):
@@ -27,8 +27,8 @@ def fetch_days(days):
     chosen = {}
     missing = defaultdict(list)
     for day in days:
-        missing[day] = []
         for wait in [*FETCH_WAITS, None]:
+            missing[day] = []
             try:
                 fetch.fetch(day)
                 for name in fetch.EXTRA:
@@ -41,18 +41,20 @@ def fetch_days(days):
                 break
             except OSError as e:  # URLError, HTTPError; finished files are kept
                 if wait is None:
-                    raise
+                    print(f"{day}: skipped, no SST or chlorophyll ({e})", flush=True)
+                    break
                 print(f"{day}: {e}, next try in {wait} s", flush=True)
                 time.sleep(wait)
     gaps = {day: names for day, names in missing.items() if names}
     print(f"days without some ocean parameters: {gaps or 'none'}", flush=True)
+    print(f"days skipped: {[d for d in days if d not in chosen] or 'none'}", flush=True)
     return chosen
 
 
 def sweep(days):
     chosen = fetch_days(days)
     rows = []
-    for day in days:
+    for day in chosen:
         sst, chl, depth = pfz.load(day, *chosen[day])
         ocean = sst.notnull() & pfz.eez_mask(sst)
         grad = pfz.gradient(sst)
