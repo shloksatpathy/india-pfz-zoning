@@ -22,6 +22,7 @@ jobs:
         env:
           DAYS: ${{ inputs.days }}
         run: |
+          set -o pipefail
           uv run sweep.py $DAYS | tee sweep.log
           { echo '```'; sed -n '/^region/,$p' sweep.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Commit sweep table

@@ -78,34 +78,56 @@ def load_traffic(sst_date):
 
 def load_extra(sst_date, sst, traffic=True):
     """Other ocean parameters on the SST grid (bilinear), and the date of each source.
+    A parameter without its data file is all NaN with date None.
     traffic=False (sweep.py): no AIS file needed, traffic hours are 0."""
-    ds = xr.open_dataset(f"data/sla_{sst_date}.nc")
-    sla = ds.sla.squeeze("time").sortby("latitude") * 100
-    ok = np.isfinite(sla.values)
-    with np.errstate(invalid="ignore", divide="ignore"):  # windows with no ocean
-        background = ndimage.uniform_filter(np.where(ok, sla.values, 0), SLA_WINDOW) / ndimage.uniform_filter(ok * 1.0, SLA_WINDOW)
-    edge = (gradient(sla) >= EDDY_EDGE_MIN).where(ok)
-    grids = {
-        "sla_cm": (sla - background).interp_like(sst),
-        "eddy_edge": edge.interp_like(sst),
-    }
-    dates = {"sla": str(ds.time.values[0])[:10]}
+    grids, dates = {}, {}
+    nan = xr.full_like(sst, np.nan)
 
-    ds = xr.open_dataset(f"data/wind_{sst_date}.nc").squeeze(["time", "altitude"]).sortby("latitude")
-    grids["wind_ms"] = fill_nearest(ds.wind_speed).interp_like(sst)  # coastal points get the nearest ocean cell's wind
-    grids["upwelling_m_day"] = (ds.ekman_upwelling * 86400).interp_like(sst)
-    dates["wind"] = str(ds.time.values)[:10]
+    path = Path(f"data/sla_{sst_date}.nc")
+    if path.exists():
+        ds = xr.open_dataset(path)
+        sla = ds.sla.squeeze("time").sortby("latitude") * 100
+        ok = np.isfinite(sla.values)
+        with np.errstate(invalid="ignore", divide="ignore"):  # windows with no ocean
+            background = ndimage.uniform_filter(np.where(ok, sla.values, 0), SLA_WINDOW) / ndimage.uniform_filter(ok * 1.0, SLA_WINDOW)
+        edge = (gradient(sla) >= EDDY_EDGE_MIN).where(ok)
+        grids["sla_cm"] = (sla - background).interp_like(sst)
+        grids["eddy_edge"] = edge.interp_like(sst)
+        dates["sla"] = str(ds.time.values[0])[:10]
+    else:
+        grids["sla_cm"] = grids["eddy_edge"] = nan
+        dates["sla"] = None
 
-    ds = xr.open_dataset(f"data/cur_{sst_date}.nc").squeeze("time").sortby("latitude")
-    grids["u_current"] = ds.u_current.interp_like(sst)
-    grids["v_current"] = ds.v_current.interp_like(sst)
-    dates["cur"] = str(ds.time.values)[:10]
+    path = Path(f"data/wind_{sst_date}.nc")
+    if path.exists():
+        ds = xr.open_dataset(path).squeeze(["time", "altitude"]).sortby("latitude")
+        grids["wind_ms"] = fill_nearest(ds.wind_speed).interp_like(sst)  # coastal points get the nearest ocean cell's wind
+        grids["upwelling_m_day"] = (ds.ekman_upwelling * 86400).interp_like(sst)
+        dates["wind"] = str(ds.time.values)[:10]
+    else:
+        grids["wind_ms"] = grids["upwelling_m_day"] = nan
+        dates["wind"] = None
 
-    ds = xr.open_dataset(f"data/sss_{sst_date}.nc").squeeze("altitude").sortby("latitude")
-    sss = ds.sss.mean("time")
-    grids["sss"] = sss.interp_like(sst)
-    grids["sss_front"] = (gradient(sss) >= SSS_FRONT_MIN).where(np.isfinite(sss.values)).interp_like(sst)
-    dates["sss"] = str(ds.time.values[-1])[:10]
+    path = Path(f"data/cur_{sst_date}.nc")
+    if path.exists():
+        ds = xr.open_dataset(path).squeeze("time").sortby("latitude")
+        grids["u_current"] = ds.u_current.interp_like(sst)
+        grids["v_current"] = ds.v_current.interp_like(sst)
+        dates["cur"] = str(ds.time.values)[:10]
+    else:
+        grids["u_current"] = grids["v_current"] = nan
+        dates["cur"] = None
+
+    path = Path(f"data/sss_{sst_date}.nc")
+    if path.exists():
+        ds = xr.open_dataset(path).squeeze("altitude").sortby("latitude")
+        sss = ds.sss.mean("time")
+        grids["sss"] = sss.interp_like(sst)
+        grids["sss_front"] = (gradient(sss) >= SSS_FRONT_MIN).where(np.isfinite(sss.values)).interp_like(sst)
+        dates["sss"] = str(ds.time.values[-1])[:10]
+    else:
+        grids["sss"] = grids["sss_front"] = nan
+        dates["sss"] = None
 
     if not traffic:
         for name in ["fishing", "merchant", "effort"]:

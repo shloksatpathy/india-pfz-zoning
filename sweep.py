@@ -17,7 +17,7 @@ CHLS = [0.2, 0.3, 0.5, 1.0, 2.0]  # mg/m³
 SCORES = pfz.SCORES
 CAPS = [5, 10, 20, None]  # advisory points per region; None = no cap
 MIN_HIT = 0.5
-FETCH_WAITS = [60, 300, 600, 1200]  # s between download tries; PFEG ERDDAP drops connections at times  # pick the best precision among combinations reaching this hit rate
+FETCH_WAITS = [60, 300, 600, 1200]  # s between download tries; PFEG ERDDAP drops connections at times
 
 
 def fetch_days(days):
@@ -25,12 +25,18 @@ def fetch_days(days):
     start = date.fromisoformat(min(days)) - timedelta(days=run.CHL_LOOKBACK_DAYS)
     weekly = fetch.erddap_dates(run.CHL_TIMES.format(start=start))
     chosen = {}
+    missing = defaultdict(list)
     for day in days:
+        missing[day] = []
         for wait in [*FETCH_WAITS, None]:
             try:
                 fetch.fetch(day)
                 for name in fetch.EXTRA:
-                    fetch.fetch_extra(name, day)
+                    try:
+                        fetch.fetch_extra(name, day)
+                    except OSError as e:  # scored without it; its factor counts as 0 on that day
+                        missing[day].append(name)
+                        print(f"{day}: no {name} ({e})", flush=True)
                 chosen[day] = run.choose_chl(day, max(c for c in weekly if c <= day))
                 break
             except OSError as e:  # URLError, HTTPError; finished files are kept
@@ -38,6 +44,8 @@ def fetch_days(days):
                     raise
                 print(f"{day}: {e}, next try in {wait} s", flush=True)
                 time.sleep(wait)
+    gaps = {day: names for day, names in missing.items() if names}
+    print(f"days without some ocean parameters: {gaps or 'none'}", flush=True)
     return chosen
 
 
