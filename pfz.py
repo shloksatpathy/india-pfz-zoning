@@ -15,7 +15,7 @@ from scipy import ndimage
 
 import sea
 from harbours import HARBOURS
-from regions import BBOX, MAX_POINTS, REGIONS, THRESHOLDS
+from regions import BBOX, MAX_POINTS, RANKING, REGIONS, THRESHOLDS
 
 DILATE = 2  # pixels, joins nearby front pixels into one zone
 MIN_PIXELS = 50  # zones smaller than this (~240 km²) are dropped
@@ -295,8 +295,34 @@ def tile_points(plat, plon):
 
 
 def strength(zone):
-    """Ranking score: mean front gradient times front length (°C/km × km)."""
+    """Front strength: mean front gradient times front length (°C/km × km)."""
     return zone["grad"] * zone["front_km"]
+
+
+def _eddy(z):
+    return 1 + (z["eddy_edge"] or 0) + (z["eddy"] == "cyclonic")
+
+
+def _upwelling(z):
+    return 1 + ((z["upwelling_m_day"] or 0) > 0)
+
+
+def _sss_front(z):
+    return 1 + (z["sss_front"] or 0)
+
+
+# Ranking scores (regions.RANKING picks one per region): grad x front_km raised by the other ocean parameters;
+# missing values count as 0. Compared against INCOIS in sweep.py.
+SCORES = {
+    "grad": lambda z: z["grad"],
+    "front_km": lambda z: z["front_km"],
+    "grad_x_front": strength,
+    "x_chl_front": lambda z: z["grad"] * (z["front_km"] + z["chl_front_km"]),
+    "x_eddy": lambda z: strength(z) * _eddy(z),
+    "x_upwelling": lambda z: strength(z) * _upwelling(z),
+    "x_sss_front": lambda z: strength(z) * _sss_front(z),
+    "x_all": lambda z: z["grad"] * (z["front_km"] + z["chl_front_km"]) * _eddy(z) * _upwelling(z) * _sss_front(z),
+}
 
 
 def describe_zones(sst, chl, depth, grad, pfz, labels, ids, extra, max_points=MAX_POINTS):
@@ -379,13 +405,14 @@ def describe_zones(sst, chl, depth, grad, pfz, labels, ids, extra, max_points=MA
             "label": label,
         })
 
-    return rank_zones(zones, strength, max_points)
+    return rank_zones(zones, {name: SCORES[RANKING[name]] for name in REGIONS}, max_points)
 
 
 def rank_zones(zones, score, max_points):
-    """Rank zones per region by score; give advisory points in rank order up to max_points per region."""
+    """Rank zones per region by score (one function, or region -> function); give advisory points in rank order up to max_points per region."""
     for name in REGIONS:
-        ranked = sorted((z for z in zones if z["region"] == name), key=score, reverse=True)
+        key = score[name] if isinstance(score, dict) else score
+        ranked = sorted((z for z in zones if z["region"] == name), key=key, reverse=True)
         budget = max_points[name]
         for n, z in enumerate(ranked):
             z["strength"] = round(strength(z), 1)

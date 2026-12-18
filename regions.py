@@ -27,3 +27,6 @@ THRESHOLDS = {
 
 # Advisory points per region, given to zones in rank order (None = no cap). See PLAN.md phase 3.
 MAX_POINTS = {name: None for name in REGIONS}
+
+# Zone ranking score per region, a name from pfz.SCORES. See PLAN.md phase 5 step 7.
+RANKING = {name: "grad_x_front" for name in REGIONS}
