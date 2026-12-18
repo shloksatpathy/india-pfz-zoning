@@ -1,6 +1,7 @@
 import csv
 import itertools
 import sys
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -15,7 +16,8 @@ GRADS = [0.03, 0.05, 0.07, 0.10]  # °C/km
 CHLS = [0.2, 0.3, 0.5, 1.0, 2.0]  # mg/m³
 SCORES = pfz.SCORES
 CAPS = [5, 10, 20, None]  # advisory points per region; None = no cap
-MIN_HIT = 0.5  # pick the best precision among combinations reaching this hit rate
+MIN_HIT = 0.5
+FETCH_WAITS = [60, 300, 600, 1200]  # s between download tries; PFEG ERDDAP drops connections at times  # pick the best precision among combinations reaching this hit rate
 
 
 def fetch_days(days):
@@ -24,10 +26,18 @@ def fetch_days(days):
     weekly = fetch.erddap_dates(run.CHL_TIMES.format(start=start))
     chosen = {}
     for day in days:
-        fetch.fetch(day)
-        for name in fetch.EXTRA:
-            fetch.fetch_extra(name, day)
-        chosen[day] = run.choose_chl(day, max(c for c in weekly if c <= day))
+        for wait in [*FETCH_WAITS, None]:
+            try:
+                fetch.fetch(day)
+                for name in fetch.EXTRA:
+                    fetch.fetch_extra(name, day)
+                chosen[day] = run.choose_chl(day, max(c for c in weekly if c <= day))
+                break
+            except OSError as e:  # URLError, HTTPError; finished files are kept
+                if wait is None:
+                    raise
+                print(f"{day}: {e}, next try in {wait} s", flush=True)
+                time.sleep(wait)
     return chosen
 
 
