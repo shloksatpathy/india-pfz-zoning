@@ -67,7 +67,10 @@ if __name__ == "__main__":
     for sst_date, chl_date in date_pairs(start, end):
         fetch.fetch(sst_date)
         for name in fetch.EXTRA:
-            fetch.fetch_extra(name, sst_date)
+            try:
+                fetch.fetch_extra(name, sst_date)
+            except OSError as e:  # the week goes out without it (values empty on the page)
+                print(f"WARNING: no {name} for {sst_date}: {e}")
         fetch.fetch_traffic(sst_date)
         chl_date, chl_days = choose_chl(sst_date, chl_date)
         pfz.run(sst_date, chl_date, chl_days)
