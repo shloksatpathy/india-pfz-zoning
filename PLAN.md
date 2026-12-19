@@ -163,7 +163,8 @@ How the new parameters are used (decided 2026-11-23): zones are still found from
    - Factors: only upwelling helps, in Gujarat (0.62 / 0.20 → 0.64 / 0.24 at the same setting) and Andaman; chlorophyll fronts, eddies and salinity fronts never beat `grad_x_front` on both measures. With wind missing, `x_upwelling` falls back to `grad_x_front`.
    - Every chosen front threshold is 0.03 °C/km, the lowest in `GRADS`: a sweep down to 0.02 may do better (see Later).
    - Lower thresholds make more zones (2026-12-16: Andhra Pradesh 27 zones), but the caps keep points at 5 – 39 per region.
-   - Site rebuilt: all 8 published weeks through `weekly.yml` with `dates` (needs the GFW token, which only the repository has).
+   - Site rebuilt 2026-12-19: all 8 published weeks through `weekly.yml` with `dates` (needs the GFW token, which only the repository has). The NOAA-20 weekly composite has been backfilled, so 2026-11-10, 11-17 and 11-20 now use the composite of their own date (11-20 no longer needs the median). 48 – 103 zones and 79 – 166 points per date.
+   - Published scores (`validate.py --summary`, the 8 INCOIS days within 3 days of a published week), hit / precision / points before → after: Gujarat 0.85 / 0.12 / 116 → 0.94 / 0.28 / 5, Maharashtra & Goa 0.30 / 0.15 / 21 → 0.75 / 0.22 / 24, Karnataka & Kerala 0.35 / 0.43 / 21 → 0.48 / 0.39 / 38, Tamil Nadu 0.08 / 0.02 / 5 → 0.14 / 0.04 / 20, Andhra Pradesh 0.03 / 0.03 / 20 → 0.04 / 0.08 / 5 (5 days only; the sweep's 0.40 hit is on SST of the same day), Odisha & West Bengal 0.78 / 0.15 / 76 → 0.80 / 0.10 / 20.
 
 
 ## Phases 6 – 8: Ship traffic and a guidance interface
