@@ -2,7 +2,7 @@
 
 Goal: Potential Fishing Zones (PFZ) for India's coastal regions from satellite SST and chlorophyll-a, published as a weekly web map, checked against INCOIS advisories.
 
-## Current system (phases 1 – 4, done except final values)
+## Current system (phases 1 – 5 done)
 
 ```
 run.py ──> fetch.py ──> data/sst_<date>.nc, chl_n20_<date>.nc, etopo.nc
@@ -15,12 +15,12 @@ run.py ──> fetch.py ──> data/sst_<date>.nc, chl_n20_<date>.nc, etopo.nc
 outputs/index.json ──> site.py ──> docs/site/ ──> GitHub Pages (weekly.yml, deploy.yml)
 
 incois.py ──> validation/incois/<date>.geojson ──> validate.py ──> validation/<date>.csv  (daily, incois.yml)
-sweep.py ──> validation/sweep.csv
+sweep.py ──> validation/sweep.csv.gz  (sweep.yml, by hand)
 ```
 
 | File | Purpose |
 |---|---|
-| `regions.py` | Region boxes (map zoom, plots), download box, `THRESHOLDS` and `MAX_POINTS` per region |
+| `regions.py` | Region boxes (map zoom, plots), download box, `THRESHOLDS`, `MAX_POINTS` and `RANKING` per region |
 | `fetch.py` | MUR SST (`jplMURSST41`, PFEG ERDDAP), NOAA-20 NRT 7-day chlorophyll (`noaacwN20VIIRSchlaWeekly`, CoastWatch ERDDAP), the four daily chlorophyll datasets (`fetch_daily_chl`), ETOPO1 depth |
 | `pfz.py` | Fronts ∩ productive water (per-pixel thresholds from the nearest harbour's region), EEZ clip, zones with holes, ranking (`rank_zones`), advisory points; `daily_chl` = multi-sensor median (not used in production) |
 | `sea.py` | Sea-route distance and nearest harbour by sea (Dijkstra over a 0.04° ocean grid, `sea_mask.npz`) |
@@ -29,8 +29,9 @@ sweep.py ──> validation/sweep.csv
 | `site.py` | Latest 8 weeks in `docs/site/` with `web/index.html` and the EEZ |
 | `incois.py` | Archives the current INCOIS PFZ lines (WFS layer `PFZ_Automation:pfzlines`) |
 | `validate.py` | `--new`: per region hit rate (INCOIS line length within 10 km of our zones with points) and precision (our points within 10 km of INCOIS lines); `--summary` |
-| `sweep.py` | `GRAD_MIN` × `CHL_MIN` × ranking score × point cap, scored against archived INCOIS days |
-| `.github/workflows/weekly.yml` | Tuesdays, and Fridays when Tuesday's run did not publish: `run.py last` (5 tries over about an hour), rebuild site, commit, deploy |
+| `sweep.py` | `GRAD_MIN` × `CHL_MIN` × ranking score × point cap, scored against archived INCOIS days (`sweep.py all`; downloads what it needs, skips days PFEG will not serve); `--summary` chooses again from the saved table |
+| `.github/workflows/weekly.yml` | Tuesdays, and Fridays when Tuesday's run did not publish: `run.py last` (5 tries over about an hour), rebuild site, commit, deploy; by hand with `dates` it rebuilds those SST dates |
+| `.github/workflows/sweep.yml` | By hand: `sweep.py` on GitHub (caches `data/`), commits `validation/sweep.csv.gz` |
 | `.github/workflows/incois.yml` | Daily 13:00 IST: archive INCOIS lines, score new days, commit |
 | `.github/workflows/deploy.yml` | Deploys the committed `docs/site` on every push that changes it |
 
@@ -38,9 +39,7 @@ Parameters:
 
 | Parameter | Value | Where |
 |---|---|---|
-| `GRAD_MIN`, `CHL_MIN` | 0.05 °C/km, 0.3 mg/m³ in every region | `regions.py` `THRESHOLDS` |
-| `MAX_POINTS` | `None` (no cap) in every region | `regions.py` |
-| Ranking score | `grad × front_km` | `pfz.py` `strength` |
+| `GRAD_MIN`, `CHL_MIN`, `MAX_POINTS`, ranking | per region, see phase 5 milestone 7 | `regions.py` `THRESHOLDS`, `MAX_POINTS`, `RANKING` (names from `pfz.SCORES`) |
 | `DILATE`, `MIN_PIXELS` | 2 px, 50 px (~240 km²) | `pfz.py` |
 | `POINT_TILE_KM`, `MIN_TILE_PIXELS` | 30 km, 20 px (~100 km²) | `pfz.py` |
 | `MAX_HARBOUR_KM` | 300 km by sea | `pfz.py` |
@@ -72,7 +71,7 @@ Published dates (2026-11-22): 2026-10-06 – 2026-11-20, 41 – 86 zones and 120
 Problems (2026-11-23):
 - **Chlorophyll stall.** The NOAA-20 7-day composite is still at 2026-11-09 (14 days behind); the next Tuesday run would publish chlorophyll 13 days older than SST. The daily datasets are newer: NOAA-20 and S-NPP VIIRS 2026-11-15, Sentinel-3A/B OLCI 2026-11-20.
 - **Zones use two parameters only.** Fronts and chlorophyll find productive water but say nothing about eddies, upwelling, currents, river plumes or whether the sea is safe to go out.
-- **INCOIS archive is still 3 days.** INCOIS has published no new lines since 2026-11-20 (Julian day 324), so the final values (carried over) still wait.
+- **INCOIS archive was 3 days** (no new lines 2026-11-21 – 24); by 2026-12-17 it held 23 days and the final values were set (milestone 7).
 
 Other parameters checked on 2026-11-23 (NOAA ERDDAP; all cover the download box):
 
@@ -148,7 +147,24 @@ How the new parameters are used (decided 2026-11-23): zones are still found from
    | 0.05 / 0.3, 20 | 0.18 / 0.19 | 0.20 / 0.19 | 0.18 / 0.19 | 0.18 / 0.19 | 0.18 / 0.19 | 0.19 / 0.19 |
 
    All within ±0.03 of the current score on 3 days, as expected since INCOIS lines use SST and chlorophyll only; eddies lower precision slightly at cap 5. Best per region now: Gujarat 0.03 / 0.3, `x_chl_front`, cap 20 (hit 0.88, precision 0.30); other regions keep `grad`. The choice waits for step 7.
-7. Final per-region thresholds, cap and ranking score; site rebuilt.
+7. ~~Final per-region thresholds, cap and ranking score; site rebuilt.~~ Done 2026-12-19. `sweep.py all` over the 23 archived INCOIS days 2026-11-18 – 12-17 (2026-12-18 had no MUR SST yet), every ocean parameter present; 4 thresholds × 5 chlorophyll minimums × 8 scores × 4 caps. Choice rule (`sweep.summarise`): highest mean hit × precision among combinations giving at most 30 points a day in the region (without a cap the best hit rates come from flooding a region: Tamil Nadu 0.56 hit at 114 points a day and 0.05 precision); a factor score only where it lowers neither hit rate nor precision against `grad_x_front` at the same setting; a region keeps phase 1 where the choice does not hold on both halves of the period. Mean over the days INCOIS has lines in the region, hit / precision / points a day:
+
+   | Region (days) | Phase 1 (0.05 / 0.3, no cap) | Final: grad, chl, score, cap | Final | 11-18 – 12-02 | 12-03 – 12-17 |
+   |---|---|---|---|---|---|
+   | Gujarat (23) | 0.68 / 0.16 / 77 | 0.03, 0.2, `x_upwelling`, 5 | 0.64 / 0.24 / 5 | 0.70 / 0.20 | 0.59 / 0.28 |
+   | Maharashtra & Goa (23) | 0.15 / 0.25 / 8 | 0.03, 2.0, `grad_x_front`, none | 0.68 / 0.33 / 29 | 0.71 / 0.31 | 0.65 / 0.36 |
+   | Karnataka & Kerala (23) | 0.13 / 0.32 / 8 | 0.03, 0.5, `grad_x_front`, none | 0.41 / 0.33 / 25 | 0.48 / 0.30 | 0.35 / 0.36 |
+   | Tamil Nadu & Puducherry (21) | 0.08 / 0.04 / 11 | 0.03, 0.2, `grad`, 20 | 0.18 / 0.07 / 20 | 0.15 / 0.04 | 0.21 / 0.10 |
+   | Andhra Pradesh (20) | 0.26 / 0.12 / 42 | 0.03, 0.2, `front_km`, 5 | 0.40 / 0.18 / 5 | 0.34 / 0.17 | 0.44 / 0.18 |
+   | Odisha & West Bengal (20) | 0.64 / 0.13 / 63 | 0.03, 0.3, `grad_x_front`, 20 | 0.81 / 0.11 / 20 | 0.89 / 0.09 | 0.75 / 0.12 |
+   | Andaman & Nicobar (22) | 0.03 / 0.10 / 2 | phase 1 kept (best: 0.03, 0.3, `x_upwelling`, 5: 0.06 / 0.10 / 4, lower precision in the second half) | | | |
+   | Lakshadweep (16) | 0.00 / 0.00 / 0 | phase 1 kept (best hit 0.09) | | | |
+
+   - Factors: only upwelling helps, in Gujarat (0.62 / 0.20 → 0.64 / 0.24 at the same setting) and Andaman; chlorophyll fronts, eddies and salinity fronts never beat `grad_x_front` on both measures. With wind missing, `x_upwelling` falls back to `grad_x_front`.
+   - Every chosen front threshold is 0.03 °C/km, the lowest in `GRADS`: a sweep down to 0.02 may do better (see Later).
+   - Lower thresholds make more zones (2026-12-16: Andhra Pradesh 27 zones), but the caps keep points at 5 – 39 per region.
+   - Site rebuilt: all 8 published weeks through `weekly.yml` with `dates` (needs the GFW token, which only the repository has).
+
 
 ## Phases 6 – 8: Ship traffic and a guidance interface
 
@@ -222,7 +238,7 @@ Milestones:
 - **Monsoon cloud cover (Jun – Sep):** satellite chlorophyll has large gaps; expect few or no zones. MUR SST is gap-filled, so fronts still appear.
 - **Fishing ban periods:** East coast 15 Apr – 31 May, West coast 1 Jun – 31 Jul. Outputs are produced but not actionable.
 - **Near-real-time chlorophyll:** lower quality than science-quality products, and NOAA's NRT products can stall (NOAA-20 7-day at 2026-11-09 through at least 2026-11-23).
-- **ERDDAP access from GitHub:** PFEG ERDDAP answers HTTP 403 to GitHub runners at times (2026-11-19, 2026-11-22; `upwell.pfeg.noaa.gov` forwards to the same server). The weekly job tries 5 times over about an hour, and again on Friday; when it still fails, the site keeps the last committed data, and `deploy.yml` publishes any `docs/site` change pushed by hand.
+- **ERDDAP access from GitHub:** PFEG ERDDAP answers HTTP 403 to GitHub runners at times (2026-11-19, 2026-11-22; `upwell.pfeg.noaa.gov` forwards to the same server). On 2026-12-18 it failed for hours both from GitHub (403, resets, "network unreachable") and locally, and `erdQCwindproducts3day` was "unknown datasetID" for most of the day; it worked again on 2026-12-19. A wind, sea level, current or salinity download that fails no longer stops the weekly run: the week goes out with those values empty. The weekly job tries 5 times over about an hour, and again on Friday; when it still fails, the site keeps the last committed data, and `deploy.yml` publishes any `docs/site` change pushed by hand.
 - **Routes are indicative:** they run on a 0.04° (~4.4 km) ocean grid where a cell counts as sea if any part of it is, so inshore legs may hug or cut the coastline; they avoid shipping lanes only as seen in last week's AIS, and ignore depth, reefs, nets and weather.
 - **Advisory points are tile-based:** spread over the zone on a ~30 km grid, not traced along the front line.
 - **Lakshadweep:** INCOIS lines there follow very weak SST gradients and low or cloud-masked chlorophyll; our method finds no matching zones.
@@ -236,3 +252,4 @@ Milestones:
 - Regional languages for advisory text and the page; SMS / WhatsApp alerts.
 - Compare our advisories with INCOIS per landing centre (the landing-centre layer carries INCOIS's own direction, distance and depth ranges).
 - Mixed-layer depth from a current ocean model (none on NOAA ERDDAP).
+- Sweep front thresholds below 0.03 °C/km (every region chose the lowest value tried), and repeat the sweep as the INCOIS archive grows (monsoon months differ).
