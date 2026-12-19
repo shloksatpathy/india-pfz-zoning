@@ -72,6 +72,8 @@ def sweep(days):
                 for r in validate.score(segments, features, points):
                     rows.append({"day": day, "grad_min": g, "chl_min": c, "score": score_name, "cap": cap or "all", **r})
         print(f"{day} done", flush=True)
+    if not rows:
+        sys.exit("no day could be downloaded; validation/sweep.csv unchanged")
 
     with open("validation/sweep.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
