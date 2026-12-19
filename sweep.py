@@ -1,4 +1,5 @@
 import csv
+import gzip
 import itertools
 import sys
 import time
@@ -16,7 +17,10 @@ GRADS = [0.03, 0.05, 0.07, 0.10]  # °C/km
 CHLS = [0.2, 0.3, 0.5, 1.0, 2.0]  # mg/m³
 SCORES = pfz.SCORES
 CAPS = [5, 10, 20, None]  # advisory points per region; None = no cap
-MIN_HIT = 0.5
+MAX_DAY_POINTS = 30  # mean advisory points a day per region, at most, for a combination to be chosen
+FACTORS = {"x_chl_front", "x_eddy", "x_upwelling", "x_sss_front", "x_all"}
+PHASE1 = (0.05, 0.3, "grad_x_front", "all")
+OUT = "validation/sweep.csv.gz"
 FETCH_WAITS = [60, 300]  # s between download tries; PFEG ERDDAP drops connections at times
 
 
@@ -73,9 +77,9 @@ def sweep(days):
                     rows.append({"day": day, "grad_min": g, "chl_min": c, "score": score_name, "cap": cap or "all", **r})
         print(f"{day} done", flush=True)
     if not rows:
-        sys.exit("no day could be downloaded; validation/sweep.csv unchanged")
+        sys.exit(f"no day could be downloaded; {OUT} unchanged")
 
-    with open("validation/sweep.csv", "w", newline="") as f:
+    with gzip.open(OUT, "wt", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
@@ -83,29 +87,44 @@ def sweep(days):
 
 
 def summarise(rows):
-    """Per region: mean over days on which INCOIS has lines there; best precision with hit >= MIN_HIT."""
+    """Per region, means over the days INCOIS has lines there. Choice: highest hit x precision among
+    combinations giving at most MAX_DAY_POINTS points a day; a factor score only where it lowers neither
+    hit rate nor precision against grad_x_front at the same thresholds and cap. Phase 1 values shown for comparison."""
     groups = defaultdict(list)
     for r in rows:
         if r["hit_rate"] != "" and r["region"] != "All":
-            groups[(r["region"], r["grad_min"], r["chl_min"], r["score"], r["cap"])].append(r)
-    means = defaultdict(list)
+            groups[(r["region"], float(r["grad_min"]), float(r["chl_min"]), r["score"], str(r["cap"]))].append(r)
+    means = defaultdict(dict)
     for (region, *combo), rs in groups.items():
-        hit = sum(r["hit_rate"] for r in rs) / len(rs)
-        prec = sum(r["precision"] or 0 for r in rs) / len(rs)
-        pts = sum(r["our_points"] for r in rs) / len(rs)
-        means[region].append((combo, len(rs), hit, prec, pts))
+        n = len(rs)
+        means[region][tuple(combo)] = (n, sum(float(r["hit_rate"]) for r in rs) / n,
+                                       sum(float(r["precision"] or 0) for r in rs) / n, sum(int(r["our_points"]) for r in rs) / n)
 
-    print(f"{'region':<24}{'days':>5}{'grad':>6}{'chl':>5}{'score':>14}{'cap':>5}{'hit':>6}{'prec':>6}{'pts':>5}")
+    print(f"{'region':<24}{'days':>5}  {'grad':>5}{'chl':>5}{'score':>14}{'cap':>5}{'hit':>6}{'prec':>6}{'pts':>5}   phase 1 hit / prec / pts")
     for region, combos in means.items():
-        reaching = [m for m in combos if m[2] >= MIN_HIT]
-        best = max(reaching, key=lambda m: (m[3], m[2])) if reaching else max(combos, key=lambda m: (m[2], m[3]))
-        (g, c, score, cap), days, hit, prec, pts = best
-        print(f"{region:<24}{days:>5}{g:>6}{c:>5}{score:>14}{cap!s:>5}{hit:>6.2f}{prec:>6.2f}{pts:>5.0f}")
+        ok = {}
+        for (g, c, score, cap), m in combos.items():
+            base = combos[(g, c, "grad_x_front", cap)]
+            if m[3] <= MAX_DAY_POINTS and (score not in FACTORS or (m[1] >= base[1] and m[2] >= base[2])):
+                ok[(g, c, score, cap)] = m
+        best = max(ok, key=lambda k: (ok[k][1] * ok[k][2], ok[k][2], k[2] == "grad_x_front"))
+        g, c, score, cap = best
+        n, hit, prec, pts = ok[best]
+        p1 = combos.get(PHASE1, (0, 0, 0, 0))
+        print(f"{region:<24}{n:>5}  {g:>5}{c:>5}{score:>14}{cap:>5}{hit:>6.2f}{prec:>6.2f}{pts:>5.0f}   {p1[1]:.2f} / {p1[2]:.2f} / {p1[3]:.0f}")
+
+
+def read_rows(path=OUT):
+    with gzip.open(path, "rt", newline="") as f:
+        return list(csv.DictReader(f))
 
 
 if __name__ == "__main__":
-    # sweep.py all: every archived INCOIS day
+    # sweep.py all: every archived INCOIS day; sweep.py --summary: choose again from validation/sweep.csv.gz
     days = sys.argv[1:]
+    if days == ["--summary"]:
+        summarise(read_rows())
+        sys.exit()
     if days == ["all"]:
         days = sorted(p.stem for p in Path("validation/incois").glob("*.geojson"))
     sweep(days)
