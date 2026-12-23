@@ -348,24 +348,6 @@
  },
  "dates": [
   {
-   "date": "2026-10-13",
-   "sst_date": "2026-10-13",
-   "chl_date": "2026-10-13",
-   "chl_source": "weekly",
-   "chl_days": [],
-   "zones": 103,
-   "regions": {
-    "Gujarat": 13,
-    "Maharashtra & Goa": 3,
-    "Karnataka & Kerala": 21,
-    "Lakshadweep": 6,
-    "Tamil Nadu & Puducherry": 19,
-    "Andhra Pradesh": 26,
-    "Odisha & West Bengal": 13,
-    "Andaman & Nicobar": 2
-   }
-  },
-  {
    "date": "2026-10-20",
    "sst_date": "2026-10-20",
    "chl_date": "2026-10-20",
@@ -561,6 +543,24 @@
     "Tamil Nadu & Puducherry": 4,
     "Andhra Pradesh": 27,
     "Odisha & West Bengal": 5,
+    "Andaman & Nicobar": 0
+   }
+  },
+  {
+   "date": "2026-12-21",
+   "sst_date": "2026-12-21",
+   "chl_date": "2026-12-13",
+   "chl_source": "weekly",
+   "chl_days": [],
+   "zones": 69,
+   "regions": {
+    "Gujarat": 15,
+    "Maharashtra & Goa": 4,
+    "Karnataka & Kerala": 5,
+    "Lakshadweep": 0,
+    "Tamil Nadu & Puducherry": 26,
+    "Andhra Pradesh": 13,
+    "Odisha & West Bengal": 6,
     "Andaman & Nicobar": 0
    }
   }
