@@ -1,0 +1,10 @@
+region,incois_lines,incois_km,hit_rate,our_zones,our_points,precision
+Gujarat,8,315,0.35,1,5,0.2
+Maharashtra & Goa,11,487,0.28,4,13,0.23
+Karnataka & Kerala,21,752,0.46,5,34,0.41
+Lakshadweep,4,188,0.0,0,0,
+Tamil Nadu & Puducherry,17,614,0.27,3,20,0.2
+Andhra Pradesh,14,420,0.14,2,5,0.4
+Odisha & West Bengal,16,410,0.14,1,20,0.05
+Andaman & Nicobar,11,499,0.0,0,0,
+All,102,3683,0.24,16,97,0.26
