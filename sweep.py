@@ -38,12 +38,12 @@ def fetch_days(days):
                 for name in fetch.EXTRA:
                     try:
                         fetch.fetch_extra(name, day)
-                    except OSError as e:  # scored without it; its factor counts as 0 on that day
+                    except fetch.FAILED as e:  # scored without it; its factor counts as 0 on that day
                         missing[day].append(name)
                         print(f"{day}: no {name} ({e})", flush=True)
                 chosen[day] = run.choose_chl(day, max(c for c in weekly if c <= day))
                 break
-            except OSError as e:  # URLError, HTTPError; finished files are kept
+            except fetch.FAILED as e:  # URLError, HTTPError; finished files are kept
                 if wait is None:
                     print(f"{day}: skipped, no SST or chlorophyll ({e})", flush=True)
                     break

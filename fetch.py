@@ -1,15 +1,28 @@
+import base64
 import json
 import os
 import sys
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
+from http.client import HTTPException
 from pathlib import Path
+
+import xarray as xr
 
 from regions import BBOX
 
 SST_URL = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.nc"
 ETOPO_URL = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc"
+# used only when PFEG fails: the same MUR v4.1 files from NASA PO.DAAC (free Earthdata login in EARTHDATA_USERNAME
+# and EARTHDATA_PASSWORD), and ETOPO 2022 (also 1 arc-minute) from the CoastWatch Pacific node
+CMR_URL = "https://cmr.earthdata.nasa.gov/search/granules.json?short_name=MUR-JPL-L4-GLOB-v4.1&sort_key=-start_date&page_size=1"
+EARTHDATA_TOKEN_URL = "https://urs.earthdata.nasa.gov/api/users/find_or_create_token"
+NASA_SST_URL = "https://opendap.earthdata.nasa.gov/collections/C1996881146-POCLOUD/granules/{day}090000-JPL-L4_GHRSST-SSTfnd-MUR-GLOB-v02.0-fv04.1.dap.nc4"
+ETOPO_FALLBACK_URL = "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_60s.nc"
+FAILED = (OSError, HTTPException)  # URLError, HTTPError, resets and timeouts; dropped chunked responses
+TIMEOUT = 300  # s without any data; PFEG sometimes accepts a request and never answers
+DATES_TIMEOUT = 60  # the same for the short date queries
 CHL_URL = "https://coastwatch.noaa.gov/erddap/griddap/noaacwN20VIIRSchlaWeekly.nc"
 COASTWATCH = "https://coastwatch.noaa.gov/erddap/griddap/"
 PFEG = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/"
@@ -45,14 +58,80 @@ def download(url, path):
         return
     print(f"downloading: {path}")
     part = path.with_name(path.name + ".part")  # a dropped download must not pass for a complete file on the next try
-    urllib.request.urlretrieve(url, part)
+    save(url, part)
     part.replace(path)
 
 
+def save(request, path):
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as r:
+        body = r.read()  # raises IncompleteRead when the connection drops
+    path.write_bytes(body)
+
+
 def erddap_dates(url):
-    with urllib.request.urlopen(url) as r:
+    with urllib.request.urlopen(url, timeout=DATES_TIMEOUT) as r:
         lines = r.read().decode().splitlines()[2:]
     return [line[:10] for line in lines]
+
+
+def newest_sst_date():
+    try:
+        return erddap_dates(f"{SST_URL.removesuffix('.nc')}.csv?time[(last)]")[0]
+    except FAILED as e:
+        print(f"WARNING: PFEG gives no SST dates ({e}), asking NASA")
+    with urllib.request.urlopen(CMR_URL, timeout=TIMEOUT) as r:
+        title = json.load(r)["feed"]["entry"][0]["title"]  # 20261227090000-JPL-...
+    return f"{title[:4]}-{title[4:6]}-{title[6:8]}"
+
+
+def earthdata_token():
+    login = f"{os.environ['EARTHDATA_USERNAME']}:{os.environ['EARTHDATA_PASSWORD']}"
+    request = urllib.request.Request(
+        EARTHDATA_TOKEN_URL, method="POST", headers={"Authorization": f"Basic {base64.b64encode(login.encode()).decode()}"}
+    )
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as r:
+        return json.load(r)["access_token"]
+
+
+def fetch_sst_nasa(sst_date, path):
+    """MUR SST from NASA, saved like PFEG's file: same pixels (every 2nd), °C, dimensions time, latitude, longitude."""
+    lat_min, lat_max, lon_min, lon_max = BBOX
+    # global 0.01° grid starting at 89.99° S, 179.99° W
+    rows = f"[{round((lat_min + 89.99) * 100)}:2:{round((lat_max + 89.99) * 100)}]"
+    cols = f"[{round((lon_min + 179.99) * 100)}:2:{round((lon_max + 179.99) * 100)}]"
+    query = urllib.parse.quote(f"/analysed_sst[0:1:0]{rows}{cols};/lat{rows};/lon{cols}", safe="")
+    request = urllib.request.Request(f"{NASA_SST_URL.format(day=sst_date.replace('-', ''))}?dap4.ce={query}")
+    request.add_unredirected_header("Authorization", f"Bearer {earthdata_token()}")  # not passed on to other hosts
+    print(f"downloading from NASA: {path}")
+    raw = path.with_name(path.name + ".nasa")
+    save(request, raw)
+    convert_nasa_sst(raw, sst_date, path)
+    raw.unlink()
+
+
+def convert_nasa_sst(raw, sst_date, path):
+    lat_min, lat_max, lon_min, lon_max = BBOX
+    with xr.open_dataset(raw, engine="netcdf4") as ds:
+        lat, lon = ds["lat"].values.astype("float64").round(2), ds["lon"].values.astype("float64").round(2)
+        celsius = ds["analysed_sst"].values.reshape(1, len(lat), len(lon)) - 273.15
+    corners = tuple(float(v) for v in (lat[0], lat[-1], lon[0], lon[-1]))
+    if corners != (lat_min, lat_max, lon_min, lon_max):
+        raise OSError(f"NASA SST covers {corners}, not {BBOX}")
+    coords = {"time": [xr.date_range(f"{sst_date}T09:00", periods=1)[0]], "latitude": lat, "longitude": lon}
+    part = path.with_name(path.name + ".part")
+    xr.Dataset({"analysed_sst": (("time", "latitude", "longitude"), celsius, {"units": "degree_C"})}, coords).to_netcdf(part)
+    part.replace(path)
+
+
+def fetch_etopo_fallback(path):
+    lat_min, lat_max, lon_min, lon_max = BBOX
+    raw = path.with_name(path.name + ".pifsc")
+    save(f"{ETOPO_FALLBACK_URL}?z[({lat_min}):1:({lat_max})][({lon_min}):1:({lon_max})]", raw)
+    part = path.with_name(path.name + ".part")
+    with xr.open_dataset(raw) as ds:
+        ds[["z"]].rename(z="altitude").to_netcdf(part)
+    part.replace(path)
+    raw.unlink()
 
 
 def daily_chl_days(sst_date):
@@ -135,10 +214,23 @@ def fetch(sst_date):
     data.mkdir(exist_ok=True)
 
     sst = f"analysed_sst[({sst_date})][({lat_min}):2:({lat_max})][({lon_min}):2:({lon_max})]"
-    download(f"{SST_URL}?{sst}", data / f"sst_{sst_date}.nc")
+    path = data / f"sst_{sst_date}.nc"
+    try:
+        download(f"{SST_URL}?{sst}", path)
+    except FAILED as e:
+        if not (os.environ.get("EARTHDATA_USERNAME") and os.environ.get("EARTHDATA_PASSWORD")):
+            print("no NASA fallback: EARTHDATA_USERNAME and EARTHDATA_PASSWORD are not set")
+            raise
+        print(f"WARNING: no SST from PFEG ({e}), trying NASA")
+        fetch_sst_nasa(sst_date, path)
 
     etopo = f"altitude[({lat_min}):1:({lat_max})][({lon_min}):1:({lon_max})]"
-    download(f"{ETOPO_URL}?{etopo}", data / "etopo.nc")
+    path = data / "etopo.nc"
+    try:
+        download(f"{ETOPO_URL}?{etopo}", path)
+    except FAILED as e:
+        print(f"WARNING: no depth from PFEG ({e}), using ETOPO 2022")
+        fetch_etopo_fallback(path)
 
 
 def fetch_chl(chl_date):

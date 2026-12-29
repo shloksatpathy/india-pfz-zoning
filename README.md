@@ -25,6 +25,8 @@ Fish gather where cold, nutrient-rich water meets warmer water (thermal fronts) 
 
 Servers: https://coastwatch.pfeg.noaa.gov/erddap/ (SST) and https://coastwatch.noaa.gov/erddap/ (chlorophyll), no login required
 
+When the SST server fails, `fetch.py` takes the same MUR v4.1 files from NASA PO.DAAC, if `EARTHDATA_USERNAME` and `EARTHDATA_PASSWORD` are set (free [Earthdata login](https://urs.earthdata.nasa.gov); repository secrets for the workflows), and depth from ETOPO 2022 on https://oceanwatch.pifsc.noaa.gov/erddap/. Wind has no second source and stays empty for that week.
+
 Ship traffic comes from the [Global Fishing Watch](https://globalfishingwatch.org/our-apis/) 4Wings API (free API token, non-commercial use only):
 
 | Variable | GFW dataset | Resolution | Cadence |

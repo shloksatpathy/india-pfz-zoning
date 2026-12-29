@@ -8,7 +8,6 @@ import pfz
 from harbours import HARBOURS
 from regions import BBOX, REGIONS
 
-SST_TIMES = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.csv?time[(last)]"
 CHL_TIMES = "https://coastwatch.noaa.gov/erddap/griddap/noaacwN20VIIRSchlaWeekly.csv?time[({start}):1:(last)]"
 STEP_DAYS = 7
 CHL_LOOKBACK_DAYS = 60  # chlorophyll can trail SST by more than a week
@@ -61,7 +60,7 @@ def write_index(root):
 
 if __name__ == "__main__":
     if sys.argv[1] == "last":
-        start = end = fetch.erddap_dates(SST_TIMES)[0]
+        start = end = fetch.newest_sst_date()
     else:
         start, end = sys.argv[1], sys.argv[2]
     for sst_date, chl_date in date_pairs(start, end):
@@ -69,7 +68,7 @@ if __name__ == "__main__":
         for name in fetch.EXTRA:
             try:
                 fetch.fetch_extra(name, sst_date)
-            except OSError as e:  # the week goes out without it (values empty on the page)
+            except fetch.FAILED as e:  # the week goes out without it (values empty on the page)
                 print(f"WARNING: no {name} for {sst_date}: {e}")
         fetch.fetch_traffic(sst_date)
         chl_date, chl_days = choose_chl(sst_date, chl_date)

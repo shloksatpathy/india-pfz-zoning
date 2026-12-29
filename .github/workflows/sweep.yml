@@ -26,6 +26,8 @@ jobs:
           restore-keys: sweep-data-
       - name: Sweep thresholds, scores and caps against INCOIS
         env:
+          EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
+          EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
           DAYS: ${{ inputs.days }}
         run: |
           set -o pipefail
