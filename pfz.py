@@ -1,6 +1,7 @@
 import csv
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import matplotlib
@@ -393,7 +394,10 @@ def describe_zones(sst, chl, depth, grad, pfz, labels, ids, extra, max_points=MA
         closest = min(points, key=lambda pt: pt["distance_km"])
         if closest["distance_km"] > MAX_HARBOUR_KM:
             continue
-        region = HARBOURS[closest["harbour"]][2]
+        # region of most points in harbour range, not of the closest point alone: a zone along several coasts touches many regions
+        near = [pt for pt in points if pt["distance_km"] <= MAX_HARBOUR_KM]
+        region = Counter(HARBOURS[pt["harbour"]][2] for pt in near).most_common(1)[0][0]
+        closest = min((pt for pt in near if HARBOURS[pt["harbour"]][2] == region), key=lambda pt: pt["distance_km"])
         zone_id = len(zones) + 1
         points = [{"zone_id": zone_id, "point": n + 1, "region": region, **pt} for n, pt in enumerate(points)]
         zones.append({
